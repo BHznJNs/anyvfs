@@ -1,0 +1,87 @@
+name: anyvfs CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/vfspy
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: packages/vfspy/uv.lock
+      - name: Install Python and sync dependencies
+        run: uv sync --locked
+      - name: Check Python sources
+        run: |
+          uv run --no-sync ruff check src
+          uv run --no-sync ruff format --check src
+      - name: Build source and wheel distributions
+        run: uv build --no-sources
+      - name: Smoke test the installed wheel
+        run: |
+          uv run --isolated --no-project --with ./dist/*.whl python -I -c \
+            'from importlib.metadata import version; import vfspy; print(version("vfspy"))'
+      - name: Upload Python distributions
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
+        uses: actions/upload-artifact@v7
+        with:
+          name: vfspy-distributions
+          path: packages/vfspy/dist/*
+          if-no-files-found: error
+
+  native:
+    name: Go / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: native/go.mod
+          cache: false
+      - name: Check Go formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+      - name: Test and vet Go packages
+        run: |
+          go test -mod=readonly ./...
+          go vet -mod=readonly ./...
+      - name: Build Go packages
+        run: go build -mod=readonly ./...

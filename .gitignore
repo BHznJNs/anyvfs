@@ -1,0 +1,13 @@
+/bin/
+/dist/
+/.cache/
+/.tools/
+
+.venv/
+__pycache__/
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+*.log
+
+/packages/vfspy/dist/
